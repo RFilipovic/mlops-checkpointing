@@ -1,0 +1,8 @@
+# Namespace for training jobs, the custom TrainingRuntime, and RBAC so KFP pipeline
+# steps (ServiceAccount kubeflow/pipeline-runner) can create TrainJobs here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - training-runtime.yaml
+  - rbac.yaml

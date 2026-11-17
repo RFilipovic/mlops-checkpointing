@@ -1,0 +1,21 @@
+[project]
+name = "mlops-ckpt"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["training/tests"]
+pythonpath = ["training"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ARG", "BLE"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pipelines", "checkpoint", "data", "model", "train", "trainjob"]
+
+[tool.ruff.lint.per-file-ignores]
+"training/tests/*" = ["ARG"]

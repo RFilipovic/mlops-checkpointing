@@ -1,0 +1,23 @@
+# Kubeflow Trainer v2 controller + JobSet. The built-in ClusterTrainingRuntimes are not
+# installed; we use our own TrainingRuntime (infra/jobs/training-runtime.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - https://github.com/kubeflow/trainer//manifests/overlays/manager?ref=v2.3.0
+patches:
+  # Run on the control-plane node so stopping a worker never takes Kubeflow down.
+  - target: {kind: Deployment}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: any
+      spec:
+        template:
+          spec:
+            nodeSelector:
+              node-role.kubernetes.io/control-plane: ""
+            tolerations:
+              - key: node-role.kubernetes.io/control-plane
+                operator: Exists
+                effect: NoSchedule

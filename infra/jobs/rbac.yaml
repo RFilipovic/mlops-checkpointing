@@ -1,0 +1,28 @@
+# Lets KFP pipeline steps (which run as kubeflow/pipeline-runner) manage TrainJobs
+# in ckpt-jobs and read the training pods/logs while they wait.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: trainjob-submitter
+  namespace: ckpt-jobs
+rules:
+  - apiGroups: ["trainer.kubeflow.org"]
+    resources: ["trainjobs"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pipeline-runner-trainjob-submitter
+  namespace: ckpt-jobs
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: trainjob-submitter
+subjects:
+  - kind: ServiceAccount
+    name: pipeline-runner
+    namespace: kubeflow

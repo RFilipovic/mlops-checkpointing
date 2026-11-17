@@ -1,0 +1,72 @@
+# Single-node PyTorch runtime with the settings that make resume work:
+#  - restartPolicy Never + backoffLimit: every crash/kill gives a NEW pod (empty /ckpt),
+#    so resuming really has to come from object storage.
+#  - terminationGracePeriodSeconds 60: time for the SIGTERM handler to save + upload.
+#  - short not-ready/unreachable tolerations: after a node dies the pod is evicted after
+#    30s instead of the default 300s, so the replacement starts sooner.
+apiVersion: trainer.kubeflow.org/v1alpha1
+kind: TrainingRuntime
+metadata:
+  name: torch-ckpt
+  namespace: ckpt-jobs
+  labels:
+    trainer.kubeflow.org/framework: torch
+spec:
+  mlPolicy:
+    numNodes: 1
+    torch: {}
+  template:
+    spec:
+      replicatedJobs:
+        - name: node
+          template:
+            metadata:
+              labels:
+                trainer.kubeflow.org/trainjob-ancestor-step: trainer
+            spec:
+              backoffLimit: 10
+              template:
+                spec:
+                  restartPolicy: Never
+                  terminationGracePeriodSeconds: 60
+                  nodeSelector:
+                    mlops-ckpt/role: training
+                  tolerations:
+                    - key: node.kubernetes.io/not-ready
+                      operator: Exists
+                      effect: NoExecute
+                      tolerationSeconds: 30
+                    - key: node.kubernetes.io/unreachable
+                      operator: Exists
+                      effect: NoExecute
+                      tolerationSeconds: 30
+                  containers:
+                    - name: node
+                      image: mlops-ckpt/app:0.1.0
+                      imagePullPolicy: IfNotPresent
+                      command: ["python", "/app/train.py"]
+                      envFrom:
+                        - secretRef:
+                            name: s3-credentials
+                      env:
+                        - name: CKPT_LOCAL_DIR
+                          value: /ckpt
+                        - name: DATA_DIR
+                          value: /data
+                      resources:
+                        requests:
+                          cpu: "2"
+                          memory: 1Gi
+                        limits:
+                          cpu: "4"
+                          memory: 3Gi
+                      volumeMounts:
+                        - name: ckpt
+                          mountPath: /ckpt
+                        - name: data
+                          mountPath: /data
+                  volumes:
+                    - name: ckpt # fast local storage; lost with the pod
+                      emptyDir: {}
+                    - name: data
+                      emptyDir: {}

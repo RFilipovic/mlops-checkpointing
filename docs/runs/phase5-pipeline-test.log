@@ -1,0 +1,29 @@
+reference run:   5037ccc0-44fe-4e9c-8241-b3129eb14e3c   (TrainJob train-5037ccc0-44fe-4e9c-8241-b3129eb14e)
+interrupted run: 1a5dae83-8b32-496a-ab5a-5711018694f9   (TrainJob train-1a5dae83-8b32-496a-ab5a-5711018694)
+[train-1a5dae83-8b32-496a-ab5a-5711018694-node-0-0-fhpl9] CHECKPOINT_SAVED step=100 epoch=0 batch=100 reason=periodic size_mb=2.34 save_s=0.015 upload_s=0.067
+
+=== graceful at 20:33:13  last log: {"time": 1793565191.388, "step": 320, "epoch": 0, "loss": 1.1947, "lr": 0.05, "s_per_step": 0.3795}
+    [train-1a5dae83-8b32-496a-ab5a-5711018694-node-0-0-t49lq] RESUMED_FROM step=328 epoch=0 batch=328 source=s3 key=1a5dae83-8b32-496a-ab5a-5711018694f9/ckpt-00000328.pt restore_s=0.034
+
+=== kill at 20:39:22  last log: {"time": 1793565562.052, "step": 580, "epoch": 1, "loss": 1.1824, "lr": 0.04878, "s_per_step": 0.3408}
+    [train-1a5dae83-8b32-496a-ab5a-5711018694-node-0-0-hv9x6] RESUMED_FROM step=500 epoch=1 batch=148 source=s3 key=1a5dae83-8b32-496a-ab5a-5711018694f9/ckpt-00000500.pt restore_s=0.034
+
+=== force at 20:41:25  last log: {"time": 1793565681.833, "step": 720, "epoch": 2, "loss": 0.7172, "lr": 0.04523, "s_per_step": 0.3222}
+    [train-1a5dae83-8b32-496a-ab5a-5711018694-node-0-0-t49lq] RESUMED_FROM step=328 epoch=0 batch=328 source=s3 key=1a5dae83-8b32-496a-ab5a-5711018694f9/ckpt-00000328.pt restore_s=0.034
+
+=== waiting for both runs
+reference    run 5037ccc0-44fe-4e9c-8241-b3129eb14e3c: FAILED  test_accuracy=None
+interrupted  run 1a5dae83-8b32-496a-ab5a-5711018694f9: FAILED  test_accuracy=None
+scripts/pipeline_test.sh: line 47: unexpected EOF while looking for matching `"'
+
+[notes added by hand after the run]
+1. The third RESUMED_FROM line above (step=328, pod ...t49lq) is a false match by the test helper:
+   after the force delete, the newest remaining pod was an older one. The real replacement pod
+   (...mck5v, created 41 s after the interrupt) logged:
+   RESUMED_FROM step=731 epoch=2 batch=27 source=s3 key=1a5dae83-8b32-496a-ab5a-5711018694f9/ckpt-00000731.pt
+   scripts/wait_log.sh now only accepts pods created after the interrupt (NEWER_THAN).
+2. Both runs FAILED in `evaluate`: uploading s3://models/... hit "No writable volumes and no free
+   volumes left" in SeaweedFS (DECISIONS D9). Training was complete in both (TRAINING_COMPLETE
+   step=3520). After the storage fix, both runs were retried (POST /apis/v2beta1/runs/<id>:retry):
+reference    run 5037ccc0-44fe-4e9c-8241-b3129eb14e3c: SUCCEEDED  test_accuracy=0.8538
+interrupted  run 1a5dae83-8b32-496a-ab5a-5711018694f9: SUCCEEDED  test_accuracy=0.8546

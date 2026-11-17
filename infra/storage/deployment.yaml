@@ -1,0 +1,117 @@
+# Single-process SeaweedFS (master + volume + filer + S3 gateway), modelled on the
+# manifest Kubeflow Pipelines 2.18 ships for its own artifact store.
+# On start it creates the buckets `checkpoints`, `datasets`, `models` and the S3 user
+# from the `s3-credentials` Secret (created by `make secrets`).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs
+  labels:
+    app: seaweedfs
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: seaweedfs
+  template:
+    metadata:
+      labels:
+        app: seaweedfs
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: seaweedfs
+          image: ghcr.io/chrislusf/seaweedfs:4.51@sha256:f7a49e3f3972ebed5be2ed4befa4a0c68eb7bdddba6e692d42729ceb545134b8
+          args:
+            - server
+            - -dir=/data
+            - -s3
+            - -iam
+            - -filer
+            - -master.volumePreallocate=false
+            # Every bucket reserves its own volumes (7 at a time). The defaults (8 volume slots,
+            # 30 GB volumes) run out after two buckets, and writes to the third fail with
+            # "No writable volumes and no free volumes left". Small volumes, more slots:
+            - -master.volumeSizeLimitMB=128
+            - -volume.max=100
+          env:
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: s3-credentials, key: S3_ACCESS_KEY}
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: s3-credentials, key: S3_SECRET_KEY}
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    for i in $(seq 1 60); do
+                      wget -q --spider http://127.0.0.1:8333/status && break
+                      sleep 2
+                    done
+                    for b in checkpoints datasets models; do
+                      for i in $(seq 1 5); do
+                        echo "s3.bucket.create --name $b" | /usr/bin/weed shell >/dev/null 2>&1 || true
+                        echo "s3.bucket.list" | /usr/bin/weed shell 2>/dev/null | grep -qw "$b" && break
+                        sleep 5
+                      done
+                    done
+                    for i in $(seq 1 5); do
+                      echo "s3.configure -user mlops -access_key $S3_ACCESS_KEY -secret_key $S3_SECRET_KEY -actions Admin -apply" \
+                        | /usr/bin/weed shell >/dev/null 2>&1 && break
+                      sleep 5
+                    done
+                    touch /tmp/initialization-complete
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test -f /tmp/initialization-complete"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: {path: /status, port: 8333}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /status, port: 8333}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+          ports:
+            - containerPort: 8333
+            - containerPort: 8888
+            - containerPort: 9333
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: seaweedfs-data

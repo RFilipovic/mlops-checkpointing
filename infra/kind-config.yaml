@@ -1,0 +1,14 @@
+# 1 control-plane + 2 workers.
+# Infrastructure (storage, Kubeflow controllers) is pinned to the control-plane node,
+# training pods run on the workers. That way `make interrupt MODE=node` can stop a
+# worker without taking the checkpoint storage down with it.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      mlops-ckpt/role: training
+  - role: worker
+    labels:
+      mlops-ckpt/role: training

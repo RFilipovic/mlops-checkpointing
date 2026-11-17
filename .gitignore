@@ -1,0 +1,15 @@
+# Local environments and downloaded tools (recreate with `make venv` / `make tools`)
+.venv/
+.bin/
+
+# Downloaded datasets (recreated by the learn/ scripts and `make prepare-data`)
+.cache/
+
+# Generated output of the learn/ scripts
+learn/out/
+
+# Python / tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

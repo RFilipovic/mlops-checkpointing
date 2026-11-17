@@ -1,0 +1,11 @@
+# kind's local-path provisioner binds the volume to the node the pod lands on.
+# The Deployment is pinned to the control-plane, so data survives worker loss.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seaweedfs-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi

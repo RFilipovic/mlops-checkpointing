@@ -1,0 +1,31 @@
+created TrainJob ckpt-jobs/train-resume-1101-210720 for JOB_ID=resume-1101-210720
+
+=== graceful  pod=train-resume-1101-210720-node-0-0-9xfzc node=mlops-ckpt-worker  last logged step=180  last durable checkpoint: step=100
+    old pod said: 
+    [train-resume-1101-210720-node-0-0-n85vx] RESUMED_FROM step=198 epoch=0 batch=198 source=s3 key=resume-1101-210720/ckpt-00000198.pt restore_s=0.025
+    new pod on: mlops-ckpt-worker   seconds from interrupt to resume: 16
+
+=== force  pod=train-resume-1101-210720-node-0-0-n85vx node=mlops-ckpt-worker  last logged step=240  last durable checkpoint: step=200
+Warning: Immediate deletion does not wait for confirmation that the running resource has been terminated. The resource may continue to run on the cluster indefinitely.
+    old pod said: 
+    [train-resume-1101-210720-node-0-0-xblll] RESUMED_FROM step=243 epoch=0 batch=243 source=s3 key=resume-1101-210720/ckpt-00000243.pt restore_s=0.029
+    new pod on: mlops-ckpt-worker   seconds from interrupt to resume: 27
+
+=== kill  pod=train-resume-1101-210720-node-0-0-xblll node=mlops-ckpt-worker  last logged step=340  last durable checkpoint: step=300
+    old pod said: 
+    [train-resume-1101-210720-node-0-0-v6c22] RESUMED_FROM step=300 epoch=0 batch=300 source=s3 key=resume-1101-210720/ckpt-00000300.pt restore_s=0.037
+    new pod on: mlops-ckpt-worker   seconds from interrupt to resume: 46
+
+=== node  pod=train-resume-1101-210720-node-0-0-v6c22 node=mlops-ckpt-worker  last logged step=400  last durable checkpoint: step=400
+    old pod said: 
+    [train-resume-1101-210720-node-0-0-b7ntx] RESUMED_FROM step=400 epoch=0 batch=400 source=s3 key=resume-1101-210720/ckpt-00000400.pt restore_s=0.032
+    new pod on: mlops-ckpt-worker2   seconds from interrupt to resume: 136
+    restarted mlops-ckpt-worker
+
+=== waiting for the TrainJob to finish
+[note added by hand: the test script was stopped here by a host low-memory event; the TrainJob
+ itself kept running. Checked afterwards with kubectl:]
+trainjob.trainer.kubeflow.org/train-resume-1101-210720 condition met (Complete)
+{"event": "epoch_end", "epoch": 7, "step": 3376, "val_loss": 0.0166, "val_acc": 0.9947}
+TRAINING_COMPLETE step=3376 best_val_loss=0.0166      (8 epochs x 422 steps = 3376: no step lost or repeated)
+s3://checkpoints/resume-1101-210720/: ckpt-00003200, ckpt-00003300, ckpt-00003376 (.pt + .json), latest.json, best.pt, best.json

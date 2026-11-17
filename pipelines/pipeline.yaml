@@ -1,0 +1,297 @@
+# PIPELINE DEFINITION
+# Name: mlops-ckpt
+# Description: PyTorch training with checkpoint/resume on Kubeflow
+# Inputs:
+#    ckpt_enabled: bool [Default: True]
+#    ckpt_every_n_steps: int [Default: 100.0]
+#    dataset: str [Default: 'cifar10']
+#    epochs: int [Default: 10.0]
+#    max_steps_per_epoch: int [Default: 0.0]
+components:
+  comp-evaluate:
+    executorLabel: exec-evaluate
+    inputDefinitions:
+      parameters:
+        dataset:
+          parameterType: STRING
+        job_id:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: NUMBER_DOUBLE
+  comp-prepare-data:
+    executorLabel: exec-prepare-data
+    inputDefinitions:
+      parameters:
+        dataset:
+          parameterType: STRING
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-train:
+    executorLabel: exec-train
+    inputDefinitions:
+      parameters:
+        ckpt_enabled:
+          parameterType: BOOLEAN
+        ckpt_every_n_steps:
+          parameterType: NUMBER_INTEGER
+        dataset:
+          parameterType: STRING
+        dataset_uri:
+          parameterType: STRING
+        epochs:
+          parameterType: NUMBER_INTEGER
+        job_id:
+          parameterType: STRING
+        max_steps_per_epoch:
+          parameterType: NUMBER_INTEGER
+    outputDefinitions:
+      parameters:
+        Output:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-evaluate:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate(job_id: str, dataset: str, metrics: dsl.Output[dsl.Metrics])\
+          \ -> float:\n    \"\"\"Load best.pt from s3://checkpoints/<job_id>/, report\
+          \ test accuracy, publish the\n    model to s3://models/<job_id>/model.pt.\"\
+          \"\"\n    import tempfile\n\n    import torch\n    from torch.utils.data\
+          \ import DataLoader\n\n    import data\n    from checkpoint import CheckpointManager,\
+          \ make_s3_client\n    from model import SmallCNN\n    from train import\
+          \ evaluate as run_eval\n\n    s3 = make_s3_client()\n    tmp = tempfile.mkdtemp()\n\
+          \    best = CheckpointManager(s3, job_id, local_dir=f\"{tmp}/ckpt\").load_best()\n\
+          \    if best is None:\n        raise RuntimeError(f\"no best.pt for job\
+          \ {job_id}\")\n\n    root = data.fetch_dataset(dataset, s3, f\"{tmp}/data\"\
+          )\n    _, _, test_ds = data.build_datasets(dataset, root)\n    model = SmallCNN(in_channels=data.num_channels(dataset))\n\
+          \    model.load_state_dict(best[\"model\"])\n    torch.set_num_threads(2)\n\
+          \    test_loss, test_acc = run_eval(model, DataLoader(test_ds, batch_size=256))\n\
+          \    print(f\"TEST step={best['step']} loss={test_loss:.4f} accuracy={test_acc:.4f}\"\
+          , flush=True)\n\n    path = f\"{tmp}/model.pt\"\n    torch.save({\"model\"\
+          : best[\"model\"], \"dataset\": dataset, \"test_accuracy\": test_acc}, path)\n\
+          \    s3.upload_file(path, \"models\", f\"{job_id}/model.pt\")\n\n    metrics.log_metric(\"\
+          test_accuracy\", test_acc)\n    metrics.log_metric(\"test_loss\", test_loss)\n\
+          \    metrics.log_metric(\"best_val_loss\", float(best[\"val_loss\"]))\n\
+          \    metrics.log_metric(\"best_step\", int(best[\"step\"]))\n    return\
+          \ test_acc\n\n"
+        image: mlops-ckpt/app:0.1.0
+        resources:
+          cpuLimit: 2.0
+          memoryLimit: 2.147483648
+          resourceCpuLimit: '2'
+          resourceMemoryLimit: 2Gi
+    exec-prepare-data:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - prepare_data
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef prepare_data(dataset: str) -> str:\n    \"\"\"Put the dataset\
+          \ into s3://datasets/<dataset>.tar.gz (skipped if already there).\"\"\"\n\
+          \    import logging\n\n    from checkpoint import make_s3_client\n    from\
+          \ data import prepare_dataset\n\n    logging.basicConfig(level=logging.INFO)\n\
+          \    return prepare_dataset(dataset, make_s3_client())\n\n"
+        image: mlops-ckpt/app:0.1.0
+        resources:
+          cpuLimit: 1.0
+          memoryLimit: 2.147483648
+          resourceCpuLimit: '1'
+          resourceMemoryLimit: 2Gi
+    exec-train:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - train
+        command:
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef train(\n    job_id: str,\n    dataset_uri: str,\n    dataset:\
+          \ str,\n    epochs: int,\n    ckpt_every_n_steps: int,\n    ckpt_enabled:\
+          \ bool,\n    max_steps_per_epoch: int,\n) -> str:\n    \"\"\"Create a TrainJob\
+          \ for this pipeline run and wait until it finishes.\n\n    JOB_ID is the\
+          \ pipeline run ID, so it stays the same however often the training pod\n\
+          \    (or this step) is restarted; restarted pods resume from s3://checkpoints/<JOB_ID>/.\n\
+          \    \"\"\"\n    import trainjob\n\n    print(f\"dataset: {dataset_uri}\"\
+          , flush=True)\n    env = {\n        \"DATASET\": dataset,\n        \"EPOCHS\"\
+          : epochs,\n        \"CKPT_EVERY_N_STEPS\": ckpt_every_n_steps,\n       \
+          \ \"CKPT_ENABLED\": str(ckpt_enabled).lower(),\n        \"MAX_STEPS_PER_EPOCH\"\
+          : max_steps_per_epoch,\n    }\n    name = trainjob.submit(job_id, {k: str(v)\
+          \ for k, v in env.items()})\n    trainjob.wait(name)\n    return job_id\n\
+          \n"
+        image: mlops-ckpt/app:0.1.0
+        resources:
+          cpuLimit: 0.5
+          memoryLimit: 0.536870912
+          resourceCpuLimit: 500m
+          resourceMemoryLimit: 512Mi
+pipelineInfo:
+  description: PyTorch training with checkpoint/resume on Kubeflow
+  name: mlops-ckpt
+root:
+  dag:
+    tasks:
+      evaluate:
+        cachingOptions: {}
+        componentRef:
+          name: comp-evaluate
+        dependentTasks:
+        - train
+        inputs:
+          parameters:
+            dataset:
+              componentInputParameter: dataset
+            job_id:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: train
+        taskInfo:
+          name: evaluate
+      prepare-data:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-prepare-data
+        inputs:
+          parameters:
+            dataset:
+              componentInputParameter: dataset
+        taskInfo:
+          name: prepare-data
+      train:
+        cachingOptions: {}
+        componentRef:
+          name: comp-train
+        dependentTasks:
+        - prepare-data
+        inputs:
+          parameters:
+            ckpt_enabled:
+              componentInputParameter: ckpt_enabled
+            ckpt_every_n_steps:
+              componentInputParameter: ckpt_every_n_steps
+            dataset:
+              componentInputParameter: dataset
+            dataset_uri:
+              taskOutputParameter:
+                outputParameterKey: Output
+                producerTask: prepare-data
+            epochs:
+              componentInputParameter: epochs
+            job_id:
+              runtimeValue:
+                constant: '{{$.pipeline_job_uuid}}'
+            max_steps_per_epoch:
+              componentInputParameter: max_steps_per_epoch
+        retryPolicy:
+          backoffDuration: 0s
+          backoffFactor: 2.0
+          backoffMaxDuration: 3600s
+          maxRetryCount: 3
+        taskInfo:
+          name: train
+  inputDefinitions:
+    parameters:
+      ckpt_enabled:
+        defaultValue: true
+        isOptional: true
+        parameterType: BOOLEAN
+      ckpt_every_n_steps:
+        defaultValue: 100.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      dataset:
+        defaultValue: cifar10
+        isOptional: true
+        parameterType: STRING
+      epochs:
+        defaultValue: 10.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+      max_steps_per_epoch:
+        defaultValue: 0.0
+        isOptional: true
+        parameterType: NUMBER_INTEGER
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.0
+---
+platforms:
+  kubernetes:
+    deploymentSpec:
+      executors:
+        exec-evaluate:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: S3_ENDPOINT
+              secretKey: S3_ENDPOINT
+            - envVar: S3_ACCESS_KEY
+              secretKey: S3_ACCESS_KEY
+            - envVar: S3_SECRET_KEY
+              secretKey: S3_SECRET_KEY
+            optional: false
+            secretName: s3-credentials
+            secretNameParameter:
+              runtimeValue:
+                constant: s3-credentials
+        exec-prepare-data:
+          secretAsEnv:
+          - keyToEnv:
+            - envVar: S3_ENDPOINT
+              secretKey: S3_ENDPOINT
+            - envVar: S3_ACCESS_KEY
+              secretKey: S3_ACCESS_KEY
+            - envVar: S3_SECRET_KEY
+              secretKey: S3_SECRET_KEY
+            optional: false
+            secretName: s3-credentials
+            secretNameParameter:
+              runtimeValue:
+                constant: s3-credentials
